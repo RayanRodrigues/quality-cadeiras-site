@@ -67,13 +67,32 @@ function Reveal({
 export default function Home() {
   const sliderRef = useRef<HTMLDivElement | null>(null);
 
+  /**
+   * FIX setas:
+   * - autoplay NÃO briga mais com clique/drag
+   * - quando clica/rola/toca, pausa um pouco
+   */
+  const isPausedRef = useRef(false);
+  const pauseTimeoutRef = useRef<number | null>(null);
+
+  const pauseAutoPlay = (ms = 2500) => {
+    isPausedRef.current = true;
+    if (pauseTimeoutRef.current) window.clearTimeout(pauseTimeoutRef.current);
+    pauseTimeoutRef.current = window.setTimeout(() => {
+      isPausedRef.current = false;
+    }, ms);
+  };
+
   const scrollByCard = (dir: "left" | "right") => {
     const el = sliderRef.current;
     if (!el) return;
 
-    const card = el.querySelector<HTMLElement>("[data-card='true']");
-    const amount = card ? card.offsetWidth + 16 : 360;
-    el.scrollBy({ left: dir === "left" ? -amount : amount, behavior: "smooth" });
+    // pausa autoplay pra não "puxar de volta"
+    pauseAutoPlay(3000);
+
+    // passo robusto: 90% da largura visível do carrossel
+    const step = Math.round(el.clientWidth * 0.9);
+    el.scrollBy({ left: dir === "left" ? -step : step, behavior: "smooth" });
   };
 
   // Auto-play suave do carrossel (pausa ao interagir)
@@ -82,39 +101,42 @@ export default function Home() {
     if (!el) return;
 
     let raf = 0;
-    let playing = true;
+    let last = performance.now();
 
-    const step = () => {
-      if (!playing) return;
-      el.scrollLeft += 0.35;
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+
+      if (isPausedRef.current) {
+        last = now;
+        return;
+      }
+
+      const dt = now - last;
+      last = now;
+
+      // velocidade (px por ms)
+      el.scrollLeft += dt * 0.03;
+
+      // loop
       if (el.scrollLeft + el.clientWidth >= el.scrollWidth - 2) {
         el.scrollLeft = 0;
       }
-      raf = requestAnimationFrame(step);
     };
 
-    raf = requestAnimationFrame(step);
+    raf = requestAnimationFrame(tick);
 
-    const pause = () => {
-      playing = false;
-    };
-    const resume = () => {
-      if (playing) return;
-      playing = true;
-      raf = requestAnimationFrame(step);
-    };
+    const pause = () => pauseAutoPlay(3000);
 
     el.addEventListener("mouseenter", pause);
-    el.addEventListener("mouseleave", resume);
+    el.addEventListener("wheel", pause, { passive: true });
     el.addEventListener("touchstart", pause, { passive: true });
-    el.addEventListener("touchend", resume);
 
     return () => {
       cancelAnimationFrame(raf);
+      if (pauseTimeoutRef.current) window.clearTimeout(pauseTimeoutRef.current);
       el.removeEventListener("mouseenter", pause);
-      el.removeEventListener("mouseleave", resume);
+      el.removeEventListener("wheel", pause);
       el.removeEventListener("touchstart", pause);
-      el.removeEventListener("touchend", resume);
     };
   }, []);
 
@@ -218,10 +240,19 @@ export default function Home() {
           <Reveal delayMs={220}>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <a
-                href={`https://wa.me/${WHATSAPP_E164}?text=Ol%C3%A1!%20Quero%20um%20or%C3%A7amento%20de%20cadeiras%20pl%C3%A1sticas.%20Pode%20me%20ajudar%3F`}
+                href={`https://wa.me/${WHATSAPP_E164}?text=Ol%C3%A1!%20Quero%20um%20or%C3%A7amento%20de%20cadeiras%20pl%C3%A1sticas.`}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-block bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg font-semibold transition-transform duration-200 hover:scale-[1.02]"
+                className="
+                  inline-flex items-center justify-center gap-2
+                  bg-gradient-to-r from-green-500 to-green-600
+                  hover:from-green-600 hover:to-green-700
+                  text-white px-7 py-3 rounded-xl
+                  font-semibold text-base
+                  shadow-lg shadow-green-900/30
+                  transition-all duration-300
+                  hover:-translate-y-0.5 hover:shadow-xl
+                "
               >
                 Pedir orçamento no WhatsApp
               </a>
@@ -230,7 +261,16 @@ export default function Home() {
                 href={INSTAGRAM_URL}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-block bg-white/10 hover:bg-white/20 text-white px-6 py-3 rounded-lg font-semibold transition-transform duration-200 hover:scale-[1.02]"
+                className="
+                  inline-flex items-center justify-center gap-2
+                  px-7 py-3 rounded-xl
+                  border border-white/30
+                  text-white font-semibold
+                  bg-white/10 backdrop-blur
+                  hover:bg-white/20
+                  transition-all duration-300
+                  hover:-translate-y-0.5
+                "
               >
                 Ver no Instagram
               </a>
@@ -239,7 +279,7 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Carrossel entre Hero e Categorias (FIX: sem Reveal nos cards) */}
+      {/* Carrossel entre Hero e Categorias */}
       <section className="bg-[#3D3F8F]">
         <div className="max-w-6xl mx-auto px-4 pb-12">
           <Reveal>
@@ -309,9 +349,7 @@ export default function Home() {
       {/* Categorias */}
       <section id="categorias" className="max-w-6xl mx-auto px-4 py-16">
         <Reveal>
-          <h2 className="text-2xl font-bold mb-8 text-center">
-      Nossas categorias
-          </h2>
+          <h2 className="text-2xl font-bold mb-8 text-center">Nossas categorias</h2>
         </Reveal>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -427,6 +465,76 @@ export default function Home() {
         </div>
       </section>
 
+      {/* FAQ */}
+      <section id="faq" className="max-w-6xl mx-auto px-4 py-16">
+        <Reveal>
+          <h2 className="text-2xl font-bold text-center">Perguntas frequentes</h2>
+          <p className="text-center text-gray-600 mt-2">
+            Tire suas dúvidas antes de chamar no WhatsApp.
+          </p>
+        </Reveal>
+
+        <div className="mt-10 grid gap-4 max-w-3xl mx-auto">
+          {[
+            {
+              q: "Vocês entregam em Macaé e região?",
+              a: "Sim! Entregamos em Macaé e regiões próximas. Consulte taxa e prazo pelo WhatsApp.",
+            },
+            {
+              q: "Quais modelos vocês têm disponíveis?",
+              a: "Trabalhamos com cadeiras plásticas (monobloco, bistrô, com braço) e outros itens. A disponibilidade muda conforme estoque — chama no WhatsApp pra confirmar.",
+            },
+            {
+              q: "Tem desconto para compra em quantidade?",
+              a: "Sim. Para compras em volume (eventos, comércio e revenda), fazemos condição especial. Peça um orçamento.",
+            },
+            {
+              q: "Posso retirar na loja?",
+              a: "Pode sim. Você pode retirar diretamente na loja no horário de funcionamento.",
+            },
+            {
+              q: "Quais formas de pagamento vocês aceitam?",
+              a: "Aceitamos as principais formas de pagamento. Confirme no WhatsApp qual opção fica melhor pra você.",
+            },
+          ].map((item, idx) => (
+            <Reveal key={item.q} delayMs={idx * 80}>
+              <details className="group rounded-2xl border bg-white p-5 shadow-sm">
+                <summary className="cursor-pointer list-none flex items-center justify-between gap-4">
+                  <span className="font-semibold text-gray-900">{item.q}</span>
+                  <span className="text-gray-400 transition-transform duration-300 group-open:rotate-45">
+                    +
+                  </span>
+                </summary>
+
+                <div className="mt-3 text-gray-600 leading-relaxed">{item.a}</div>
+              </details>
+            </Reveal>
+          ))}
+        </div>
+
+        <Reveal delayMs={450}>
+          <div className="mt-10 text-center">
+            <a
+              href={`https://wa.me/${WHATSAPP_E164}?text=Ol%C3%A1!%20Tenho%20uma%20d%C3%BAvida%20sobre%20cadeiras%20pl%C3%A1sticas.`}
+              target="_blank"
+              rel="noreferrer"
+              className="
+                inline-flex items-center justify-center
+                bg-gradient-to-r from-green-500 to-green-600
+                hover:from-green-600 hover:to-green-700
+                text-white px-7 py-3 rounded-xl
+                font-semibold
+                shadow-lg shadow-green-900/30
+                transition-all duration-300
+                hover:-translate-y-0.5 hover:shadow-xl
+              "
+            >
+              Ainda tenho dúvidas — chamar no WhatsApp
+            </a>
+          </div>
+        </Reveal>
+      </section>
+
       {/* Contato */}
       <section id="contato" className="max-w-6xl mx-auto px-4 py-16">
         <Reveal>
@@ -451,116 +559,116 @@ export default function Home() {
       </section>
 
       {/* Footer */}
-<footer className="bg-gray-900 text-gray-300">
-  <div className="max-w-6xl mx-auto px-4 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
-    
-    {/* Marca */}
-    <div>
-      <h3 className="text-white text-lg font-bold mb-3">
-        Quality Cadeiras
-      </h3>
-      <p className="text-sm text-gray-400 leading-relaxed">
-        Cadeiras plásticas para casa, eventos e comércio.  
-        Qualidade, resistência e pronta entrega em Macaé e região.
-      </p>
-    </div>
+      <footer className="bg-gray-900 text-gray-300">
+        <div className="max-w-6xl mx-auto px-4 py-14 grid grid-cols-1 md:grid-cols-4 gap-10">
+          {/* Marca */}
+          <div>
+            <h3 className="text-white text-lg font-bold mb-3">Quality Cadeiras</h3>
+            <p className="text-sm text-gray-400 leading-relaxed">
+              Cadeiras plásticas para casa, eventos e comércio. Qualidade, resistência e pronta entrega
+              em Macaé e região.
+            </p>
+          </div>
 
-    {/* Navegação */}
-    <div>
-      <h4 className="text-white font-semibold mb-3">Navegação</h4>
-      <ul className="space-y-2 text-sm">
-        <li>
-          <a href="#categorias" className="hover:text-white transition">
-            Categorias
-          </a>
-        </li>
-        <li>
-          <a href="#loja" className="hover:text-white transition">
-            Loja
-          </a>
-        </li>
-        <li>
-          <a href="#contato" className="hover:text-white transition">
-            Contato
-          </a>
-        </li>
-      </ul>
-    </div>
+          {/* Navegação */}
+          <div>
+            <h4 className="text-white font-semibold mb-3">Navegação</h4>
+            <ul className="space-y-2 text-sm">
+              <li>
+                <a href="#categorias" className="hover:text-white transition">
+                  Categorias
+                </a>
+              </li>
+              <li>
+                <a href="#loja" className="hover:text-white transition">
+                  Loja
+                </a>
+              </li>
+              <li>
+                <a href="#contato" className="hover:text-white transition">
+                  Contato
+                </a>
+              </li>
+              <li>
+                <a href="#faq" className="hover:text-white transition">
+                  FAQ
+                </a>
+              </li>
+            </ul>
+          </div>
 
-    {/* Contato */}
-    <div>
-      <h4 className="text-white font-semibold mb-3">Contato</h4>
-      <ul className="space-y-2 text-sm text-gray-400">
-        <li>Macaé – RJ</li>
-        <li>(22) 99759-3477</li>
-        <li>
-          <a
-            href="https://wa.me/5522997593477"
-            target="_blank"
-            rel="noreferrer"
-            className="hover:text-white transition"
-          >
-            Atendimento via WhatsApp
-          </a>
-        </li>
-      </ul>
-    </div>
+          {/* Contato */}
+          <div>
+            <h4 className="text-white font-semibold mb-3">Contato</h4>
+            <ul className="space-y-2 text-sm text-gray-400">
+              <li>Macaé – RJ</li>
+              <li>(22) 99759-3477</li>
+              <li>CNPJ: 46.321.778/0001-01</li>
+              <li>
+                <a
+                  href={`https://wa.me/${WHATSAPP_E164}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-white transition"
+                >
+                  Atendimento via WhatsApp
+                </a>
+              </li>
+            </ul>
+          </div>
 
-    {/* Redes sociais */}
-    <div>
-      <h4 className="text-white font-semibold mb-3">Redes sociais</h4>
+          {/* Redes sociais */}
+          <div>
+            <h4 className="text-white font-semibold mb-3">Redes sociais</h4>
 
-      <div className="flex gap-4">
-        {/* Instagram */}
-        <a
-          href="https://www.instagram.com/qualitycadeiras/"
-          target="_blank"
-          rel="noreferrer"
-          aria-label="Instagram"
-          className="w-11 h-11 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 transition"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            className="text-white"
-          >
-            <path d="M7.75 2h8.5A5.75 5.75 0 0 1 22 7.75v8.5A5.75 5.75 0 0 1 16.25 22h-8.5A5.75 5.75 0 0 1 2 16.25v-8.5A5.75 5.75 0 0 1 7.75 2Zm0 1.5A4.25 4.25 0 0 0 3.5 7.75v8.5A4.25 4.25 0 0 0 7.75 20.5h8.5a4.25 4.25 0 0 0 4.25-4.25v-8.5A4.25 4.25 0 0 0 16.25 3.5h-8.5ZM12 7a5 5 0 1 1 0 10a5 5 0 0 1 0-10Zm0 1.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7Zm5.25-.75a1 1 0 1 1 0 2a1 1 0 0 1 0-2Z"/>
-          </svg>
-        </a>
+            <div className="flex gap-4">
+              {/* Instagram */}
+              <a
+                href={INSTAGRAM_URL}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Instagram"
+                className="w-11 h-11 flex items-center justify-center rounded-full bg-white/10 hover:bg-white/20 transition"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  className="text-white"
+                >
+                  <path d="M7.75 2h8.5A5.75 5.75 0 0 1 22 7.75v8.5A5.75 5.75 0 0 1 16.25 22h-8.5A5.75 5.75 0 0 1 2 16.25v-8.5A5.75 5.75 0 0 1 7.75 2Zm0 1.5A4.25 4.25 0 0 0 3.5 7.75v8.5A4.25 4.25 0 0 0 7.75 20.5h8.5a4.25 4.25 0 0 0 4.25-4.25v-8.5A4.25 4.25 0 0 0 16.25 3.5h-8.5ZM12 7a5 5 0 1 1 0 10a5 5 0 0 1 0-10Zm0 1.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 0 0 0-7Zm5.25-.75a1 1 0 1 1 0 2a1 1 0 0 1 0-2Z" />
+                </svg>
+              </a>
 
-        {/* WhatsApp */}
-        <a
-          href="https://wa.me/5522997593477"
-          target="_blank"
-          rel="noreferrer"
-          aria-label="WhatsApp"
-          className="w-11 h-11 flex items-center justify-center rounded-full bg-green-600 hover:bg-green-700 transition"
-        >
-          <svg
-            xmlns="http://www.w3.org/2000/svg"
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="currentColor"
-            className="text-white"
-          >
-            <path d="M12.04 2a9.94 9.94 0 0 0-8.46 15.17L2 22l4.97-1.54A9.94 9.94 0 1 0 12.04 2Zm0 1.5a8.44 8.44 0 0 1 0 16.88a8.38 8.38 0 0 1-4.27-1.17l-.31-.18l-2.95.91l.94-2.87l-.2-.3A8.44 8.44 0 0 1 12.04 3.5Zm4.7 11.32c-.26-.13-1.55-.77-1.79-.86c-.24-.09-.42-.13-.6.13c-.17.26-.69.86-.85 1.04c-.15.17-.31.2-.57.07c-.26-.13-1.1-.4-2.1-1.28c-.78-.7-1.31-1.57-1.46-1.83c-.15-.26-.02-.4.11-.53c.12-.12.26-.31.4-.46c.13-.15.17-.26.26-.43c.09-.17.04-.33-.02-.46c-.06-.13-.6-1.44-.82-1.97c-.22-.52-.44-.45-.6-.46h-.51c-.17 0-.46.06-.7.33c-.24.26-.92.9-.92 2.19c0 1.28.94 2.52 1.07 2.69c.13.17 1.85 2.83 4.48 3.97c.63.27 1.12.43 1.5.55c.63.2 1.2.17 1.65.1c.5-.07 1.55-.63 1.77-1.24c.22-.6.22-1.12.15-1.24c-.06-.12-.24-.2-.5-.33Z"/>
-          </svg>
-        </a>
-      </div>
-    </div>
-  </div>
+              {/* WhatsApp */}
+              <a
+                href={`https://wa.me/${WHATSAPP_E164}`}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="WhatsApp"
+                className="w-11 h-11 flex items-center justify-center rounded-full bg-green-600 hover:bg-green-700 transition"
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  width="22"
+                  height="22"
+                  viewBox="0 0 24 24"
+                  fill="currentColor"
+                  className="text-white"
+                >
+                  <path d="M12.04 2a9.94 9.94 0 0 0-8.46 15.17L2 22l4.97-1.54A9.94 9.94 0 1 0 12.04 2Zm0 1.5a8.44 8.44 0 0 1 0 16.88a8.38 8.38 0 0 1-4.27-1.17l-.31-.18l-2.95.91l.94-2.87l-.2-.3A8.44 8.44 0 0 1 12.04 3.5Zm4.7 11.32c-.26-.13-1.55-.77-1.79-.86c-.24-.09-.42-.13-.6.13c-.17.26-.69.86-.85 1.04c-.15.17-.31.2-.57.07c-.26-.13-1.1-.4-2.1-1.28c-.78-.7-1.31-1.57-1.46-1.83c-.15-.26-.02-.4.11-.53c.12-.12.26-.31.4-.46c.13-.15.17-.26.26-.43c.09-.17.04-.33-.02-.46c-.06-.13-.6-1.44-.82-1.97c-.22-.52-.44-.45-.6-.46h-.51c-.17 0-.46.06-.7.33c-.24.26-.92.9-.92 2.19c0 1.28.94 2.52 1.07 2.69c.13.17 1.85 2.83 4.48 3.97c.63.27 1.12.43 1.5.55c.63.2 1.2.17 1.65.1c.5-.07 1.55-.63 1.77-1.24c.22-.6.22-1.12.15-1.24c-.06-.12-.24-.2-.5-.33Z" />
+                </svg>
+              </a>
+            </div>
+          </div>
+        </div>
 
-  {/* Linha inferior */}
-  <div className="border-t border-white/10 py-5 text-center text-sm text-gray-400">
-    © {new Date().getFullYear()} Quality Cadeiras Plásticas & CIA — Macaé/RJ
-  </div>
-</footer>
-
-
+        <div className="border-t border-white/10 py-5 text-center text-sm text-gray-400">
+          © {new Date().getFullYear()} Quality Cadeiras Plásticas & CIA — Macaé/RJ
+        </div>
+      </footer>
     </main>
   );
 }
